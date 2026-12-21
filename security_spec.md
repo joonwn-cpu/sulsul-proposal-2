@@ -16,8 +16,10 @@ Collections Secured: `/users/{userId}`, `/admins/{userId}`, `/suggestions/{sugge
    - Non-admin creators may only create suggestions with `status == 'PENDING'`.
    - `id`, `ownerUid`, and `createdAt` are immutable after creation.
    - Once a suggestion reaches a terminal state (`COMPLETED` or `REJECTED`), non-admins are blocked from making any further updates. Only verified admins may override terminal states.
+   - Suggestion deletion (`delete`) is strictly restricted to the suggestion's owner (`existing().ownerUid == request.auth.uid`) or a verified administrator (`isAdmin()`).
 4. **Master Gate for Comments Subcollection**:
    - A `/suggestions/{suggestionId}/comments/{commentId}` document cannot be created or read unless the parent `/suggestions/{suggestionId}` document exists (`exists()`/`get()`) and the caller is either the parent suggestion's `ownerUid` or an admin.
+   - Comment deletion is restricted to the parent suggestion's owner or a verified administrator.
    - `parentOwnerUid` must strictly match the parent suggestion document's `ownerUid`, and `authorUid` must match `request.auth.uid`.
 5. **Bounded Strings & Arrays**: Every string field has strict `.size()` limits matching `firebase-blueprint.json`; `quickTags` is bounded to at most 10 entries with first-element type/size guarding.
 6. **Zero-Cost Secure List Queries**: `allow list` rules explicitly evaluate `resource.data` against `request.auth.uid` (or bootstrapped verified admin email `joonwn@gmail.com`) without calling `get()` or `exists()`.

@@ -435,6 +435,53 @@ export function updateSuggestionDeadlineAlert(
   return updated;
 }
 
+// Delete suggestion from local storage and offline queue
+export function deleteSuggestion(suggestionId: string): boolean {
+  const currentList = getStoredSuggestions();
+  const target = currentList.find(s => s.id === suggestionId);
+  const nextList = currentList.filter(s => s.id !== suggestionId);
+
+  let removed = false;
+  if (nextList.length !== currentList.length) {
+    localStorage.setItem(STORAGE_KEYS.SUGGESTIONS, JSON.stringify(nextList));
+    removed = true;
+  }
+
+  // Also purge from offline queue if present
+  try {
+    const queueRaw = localStorage.getItem(STORAGE_KEYS.OFFLINE_QUEUE);
+    if (queueRaw) {
+      const queue: Suggestion[] = JSON.parse(queueRaw);
+      const nextQueue = queue.filter(q => q.id !== suggestionId);
+      if (nextQueue.length !== queue.length) {
+        if (nextQueue.length > 0) {
+          localStorage.setItem(STORAGE_KEYS.OFFLINE_QUEUE, JSON.stringify(nextQueue));
+        } else {
+          localStorage.removeItem(STORAGE_KEYS.OFFLINE_QUEUE);
+        }
+        removed = true;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  // Decrement author suggestion count in local worker cache if present
+  if (target) {
+    const workers = getStoredWorkers();
+    const workerIndex = workers.findIndex(w => w.id === target.authorId);
+    if (workerIndex >= 0 && workers[workerIndex].suggestionCount > 0) {
+      workers[workerIndex].suggestionCount -= 1;
+      localStorage.setItem(STORAGE_KEYS.WORKERS, JSON.stringify(workers));
+    }
+  }
+
+  if (removed) {
+    emitChange();
+  }
+  return removed;
+}
+
 // Calculate Statistics (F-06)
 export function calculateBreweryStats(suggestions: Suggestion[], workers: BreweryWorker[]): BreweryStats {
   const totalSuggestions = suggestions.length;

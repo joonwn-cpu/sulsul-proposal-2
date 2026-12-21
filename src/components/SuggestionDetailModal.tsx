@@ -17,7 +17,8 @@ import {
   Gauge,
   BellRing,
   BellOff,
-  Bell
+  Bell,
+  Trash2
 } from 'lucide-react';
 import { 
   Suggestion, 
@@ -69,6 +70,9 @@ interface SuggestionDetailModalProps {
     dueDate?: string
   ) => void;
   onTriggerDeadlineTestAlert?: (suggestion: Suggestion) => void;
+  canDelete?: boolean;
+  deleteRoleLabel?: string;
+  onRequestDelete?: (suggestion: Suggestion) => void;
 }
 
 export const STATUS_LIST: SuggestionStatus[] = [
@@ -89,6 +93,9 @@ export function SuggestionDetailModal({
   onUpdateStatus,
   onToggleDeadlineAlert,
   onTriggerDeadlineTestAlert,
+  canDelete = false,
+  deleteRoleLabel,
+  onRequestDelete,
 }: SuggestionDetailModalProps) {
   const assignableLeaders = workers.filter(w => w.role !== 'WORKER');
   const fallbackAssigneeId = assignableLeaders[0]?.id || workers[0]?.id || 'ADMIN01';
@@ -662,6 +669,23 @@ export function SuggestionDetailModal({
               )}
             </div>
           </div>
+
+          {/* 제안 삭제 영역 (등록자 본인 또는 관리자 전용) */}
+          {canDelete && onRequestDelete && (
+            <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-xs text-slate-500">
+                <strong className="text-slate-700">{deleteRoleLabel || '삭제 권한'}</strong>으로 이 제안을 삭제할 수 있습니다. 삭제된 제안은 복구할 수 없습니다.
+              </p>
+              <button
+                type="button"
+                onClick={() => onRequestDelete(suggestion)}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors shrink-0 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>제안 삭제</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

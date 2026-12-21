@@ -92,6 +92,7 @@ export interface Suggestion {
   locationDetail?: string; // 예: "RFC 1라인 로터리 타전기", "라벨러 2호기 인피드 센서"
 
   // 작성자 정보
+  ownerUid?: string; // Firebase Auth UID (Firestore 삭제/수정 권한 검증용)
   authorId: string; // 사번
   authorName: string; // 작성자 이름
   authorProcess: BreweryProcess;

@@ -5,11 +5,13 @@ import {
   BellRing,
   CheckCircle2,
   Loader2,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
   addSuggestion,
   calculateBreweryStats,
+  deleteSuggestion,
   getOfflineQueue,
   getStoredSuggestions,
   getStoredWorkers,
@@ -37,6 +39,7 @@ import {
 } from './lib/firebase/auth';
 import {
   createSuggestionInFirestore,
+  deleteSuggestionInFirestore,
   subscribeFirestoreSuggestions,
   syncProcessExampleSuggestionsToFirestore,
   updateSuggestionInFirestore,
@@ -87,6 +90,9 @@ export default function App() {
   // 모달 상태
   const [isNewModalOpen, setIsNewModalOpen] = useState<boolean>(false);
   const [selectedSuggestion, setSelectedSuggestion] = useState<Suggestion | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Suggestion | null>(null);
+  const [isDeletingSuggestion, setIsDeletingSuggestion] = useState<boolean>(false);
+  const [deleteErrorMessage, setDeleteErrorMessage] = useState<string | null>(null);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState<boolean>(false);
   const [isAccountManagerOpen, setIsAccountManagerOpen] = useState<boolean>(false);
 
@@ -390,6 +396,7 @@ export default function App() {
         category: data.category,
         process: data.process,
         locationDetail: data.locationDetail,
+        ownerUid: firebaseUser?.uid,
         authorId: currentUser.id,
         authorName: currentUser.name,
         authorProcess: currentUser.process,
@@ -495,6 +502,70 @@ export default function App() {
           if (err instanceof Error) setFirestoreError(err);
         });
       }
+    }
+  };
+
+  // 제안 작성자 본인 여부 확인 (Firestore ownerUid 우선, 로컬 전용 항목은 authorId 기준)
+  const isSuggestionOwner = (suggestion: Suggestion): boolean => {
+    if (suggestion.ownerUid && firebaseUser) {
+      return suggestion.ownerUid === firebaseUser.uid;
+    }
+    return suggestion.authorId === currentUser.id;
+  };
+
+  // 제안 삭제 권한 확인 (본인 작성 제안 또는 관리자)
+  const canDeleteSuggestion = (suggestion: Suggestion): boolean => {
+    return canManageAccounts || isSuggestionOwner(suggestion);
+  };
+
+  const getDeleteRoleLabel = (suggestion: Suggestion): string => {
+    if (isSuggestionOwner(suggestion)) return '작성자 본인 권한';
+    if (canManageAccounts) return '관리자 권한';
+    return '권한 없음';
+  };
+
+  const handleRequestDeleteSuggestion = (suggestion: Suggestion) => {
+    if (!canDeleteSuggestion(suggestion)) {
+      showInfoToast('본인이 등록한 제안 또는 관리자만 삭제할 수 있습니다.');
+      return;
+    }
+    setDeleteErrorMessage(null);
+    setDeleteTarget(suggestion);
+  };
+
+  const handleConfirmDeleteSuggestion = async () => {
+    if (!deleteTarget) return;
+    if (!canDeleteSuggestion(deleteTarget)) {
+      setDeleteErrorMessage('본인이 등록한 제안 또는 관리자만 삭제할 수 있습니다.');
+      return;
+    }
+
+    const targetId = deleteTarget.id;
+    const existsInCloud = cloudSuggestionIds.has(targetId);
+
+    if (existsInCloud && isOffline) {
+      setDeleteErrorMessage('오프라인 상태에서는 서버에 저장된 제안을 삭제할 수 없습니다.');
+      return;
+    }
+
+    setIsDeletingSuggestion(true);
+    setDeleteErrorMessage(null);
+    try {
+      if (firebaseUser && existsInCloud) {
+        await deleteSuggestionInFirestore(targetId);
+      }
+      deleteSuggestion(targetId);
+      setSelectedSuggestion(prev => (prev?.id === targetId ? null : prev));
+      setDeleteTarget(null);
+      showInfoToast(`제안(${targetId})이 삭제되었습니다.`);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message.includes('permission')
+          ? '삭제 권한이 없습니다. 본인 작성 제안 또는 관리자 계정인지 확인해 주세요.'
+          : '제안 삭제 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
+      setDeleteErrorMessage(msg);
+    } finally {
+      setIsDeletingSuggestion(false);
     }
   };
 
@@ -773,6 +844,8 @@ export default function App() {
             onSelectSuggestion={item => setSelectedSuggestion(item)}
             onSyncOffline={handleSyncOffline}
             offlineCount={offlineQueue.length}
+            canDeleteSuggestion={canDeleteSuggestion}
+            onRequestDeleteSuggestion={handleRequestDeleteSuggestion}
           />
         )}
 
@@ -791,6 +864,8 @@ export default function App() {
             onOpenAccountManager={canManageAccounts ? () => setIsAccountManagerOpen(true) : undefined}
             onRegisterProcessExamples={canManageAccounts ? handleRegisterProcessExamples : undefined}
             realUserCount={userProfiles.length}
+            canDeleteSuggestion={canDeleteSuggestion}
+            onRequestDeleteSuggestion={handleRequestDeleteSuggestion}
           />
         )}
 
@@ -819,7 +894,107 @@ export default function App() {
         onUpdateStatus={handleUpdateStatus}
         onToggleDeadlineAlert={handleToggleDeadlineAlert}
         onTriggerDeadlineTestAlert={handleTriggerDeadlineTestAlert}
+        canDelete={activeSelectedSuggestion ? canDeleteSuggestion(activeSelectedSuggestion) : false}
+        deleteRoleLabel={activeSelectedSuggestion ? getDeleteRoleLabel(activeSelectedSuggestion) : undefined}
+        onRequestDelete={handleRequestDeleteSuggestion}
       />
+
+      {/* 제안 삭제 확인 모달 (작성자 본인 / 관리자 공용) */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+          onClick={() => {
+            if (!isDeletingSuggestion) {
+              setDeleteTarget(null);
+              setDeleteErrorMessage(null);
+            }
+          }}
+        >
+          <div
+            className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-rose-50 border-b border-rose-200 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-rose-900">
+                <div className="w-8 h-8 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black">제안 삭제 확인</h3>
+                  <p className="text-[11px] font-semibold text-rose-700">
+                    {getDeleteRoleLabel(deleteTarget)}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isDeletingSuggestion}
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteErrorMessage(null);
+                }}
+                className="w-8 h-8 rounded-full hover:bg-rose-100 flex items-center justify-center text-rose-700 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <div className="text-[11px] font-mono font-bold text-slate-500">
+                  #{deleteTarget.id} · 작성자 {deleteTarget.authorName}
+                </div>
+                <p className="text-sm font-bold text-slate-900 leading-snug">
+                  {deleteTarget.title}
+                </p>
+              </div>
+
+              <p className="text-xs text-slate-600 leading-relaxed">
+                이 제안을 정말 삭제하시겠습니까? 삭제한 제안은 목록과 통계에서 즉시 제거되며 복구할 수 없습니다.
+              </p>
+
+              {deleteErrorMessage && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{deleteErrorMessage}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isDeletingSuggestion}
+                  onClick={() => {
+                    setDeleteTarget(null);
+                    setDeleteErrorMessage(null);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeletingSuggestion}
+                  onClick={() => void handleConfirmDeleteSuggestion()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors shadow-xs cursor-pointer disabled:opacity-60"
+                >
+                  {isDeletingSuggestion ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>삭제 중...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>삭제 확인</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* F-01 최초 로그인 강제 비밀번호 변경 & 상시 비밀번호 변경 모달 */}
       <PasswordChangeModal

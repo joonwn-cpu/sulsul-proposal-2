@@ -16,7 +16,8 @@ import {
   Sparkles,
   Smartphone,
   Maximize2,
-  RefreshCw
+  RefreshCw,
+  Trash2
 } from 'lucide-react';
 import { 
   Suggestion, 
@@ -44,6 +45,8 @@ interface MobileWorkerViewProps {
   onSelectSuggestion: (suggestion: Suggestion) => void;
   onSyncOffline: () => void;
   offlineCount: number;
+  canDeleteSuggestion?: (suggestion: Suggestion) => boolean;
+  onRequestDeleteSuggestion?: (suggestion: Suggestion) => void;
 }
 
 export function MobileWorkerView({
@@ -54,6 +57,8 @@ export function MobileWorkerView({
   onSelectSuggestion,
   onSyncOffline,
   offlineCount,
+  canDeleteSuggestion,
+  onRequestDeleteSuggestion,
 }: MobileWorkerViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<SuggestionCategory | 'ALL'>('ALL');
   const [selectedProcess, setSelectedProcess] = useState<BreweryProcess | 'ALL'>('ALL');
@@ -356,9 +361,25 @@ export function MobileWorkerView({
                         )}
                       </span>
 
-                      <span className="flex items-center text-slate-500 font-medium">
-                        상세보기 <ChevronRight className="w-3.5 h-3.5" />
-                      </span>
+                      <div className="flex items-center gap-2">
+                        {canDeleteSuggestion?.(item) && onRequestDeleteSuggestion && (
+                          <button
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              onRequestDeleteSuggestion(item);
+                            }}
+                            aria-label={`${item.id} 제안 삭제`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>삭제</span>
+                          </button>
+                        )}
+                        <span className="flex items-center text-slate-500 font-medium">
+                          상세보기 <ChevronRight className="w-3.5 h-3.5" />
+                        </span>
+                      </div>
                     </div>
                   </div>
                 );

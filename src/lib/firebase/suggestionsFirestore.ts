@@ -2,6 +2,7 @@ import { User } from 'firebase/auth';
 import {
   Timestamp,
   collection,
+  deleteDoc,
   doc,
   onSnapshot,
   query,
@@ -106,6 +107,7 @@ export function subscribeFirestoreSuggestions(
             category: (data.category as SuggestionCategory) || 'PROCESS_IMPROVEMENT',
             process: normalizeProcess(data.process),
             locationDetail: typeof data.locationDetail === 'string' ? data.locationDetail : '',
+            ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : undefined,
             authorId: typeof data.authorId === 'string' ? data.authorId : user.uid,
             authorName: typeof data.authorName === 'string' ? data.authorName : '현장 작업자',
             authorProcess: normalizeProcess(data.authorProcess),
@@ -296,5 +298,18 @@ export async function updateSuggestionInFirestore(
     await updateDoc(doc(db, 'suggestions', safeId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, docPath);
+  }
+}
+
+/**
+ * 제안 문서 삭제 (본인 작성 제안 또는 관리자 권한만 firestore.rules에서 허용)
+ */
+export async function deleteSuggestionInFirestore(suggestionId: string): Promise<void> {
+  const safeId = sanitizeId(suggestionId, 'SUG');
+  const docPath = `suggestions/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'suggestions', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, docPath);
   }
 }

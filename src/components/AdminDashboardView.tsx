@@ -17,7 +17,8 @@ import {
   BellRing,
   BellOff,
   Bell,
-  Activity
+  Activity,
+  Trash2
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -91,6 +92,8 @@ interface AdminDashboardViewProps {
   onOpenAccountManager?: () => void;
   onRegisterProcessExamples?: () => void;
   realUserCount?: number;
+  canDeleteSuggestion?: (suggestion: Suggestion) => boolean;
+  onRequestDeleteSuggestion?: (suggestion: Suggestion) => void;
 }
 
 export function AdminDashboardView({
@@ -107,6 +110,8 @@ export function AdminDashboardView({
   onOpenAccountManager,
   onRegisterProcessExamples,
   realUserCount = 0,
+  canDeleteSuggestion,
+  onRequestDeleteSuggestion,
 }: AdminDashboardViewProps) {
   const [filterCategory, setFilterCategory] = useState<string>('ALL');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
@@ -1909,12 +1914,30 @@ export function AdminDashboardView({
                       </td>
 
                       <td className="py-3 px-4 text-center whitespace-nowrap">
-                        <button
-                          onClick={() => onSelectSuggestion(item)}
-                          className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition-colors shadow-xs"
-                        >
-                          검토 / 할당
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onSelectSuggestion(item)}
+                            className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition-colors shadow-xs cursor-pointer"
+                          >
+                            검토 / 할당
+                          </button>
+                          {canDeleteSuggestion?.(item) && onRequestDeleteSuggestion && (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                onRequestDeleteSuggestion(item);
+                              }}
+                              title="제안 삭제"
+                              aria-label={`${item.id} 제안 삭제`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>삭제</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

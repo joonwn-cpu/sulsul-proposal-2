@@ -317,9 +317,10 @@ service cloud.firestore {
           )
         );
 
+      // Owner can delete their own suggestion; admins can delete any suggestion
       allow delete: if isAuthenticatedUser()
         && isValidId(suggestionId)
-        && isAdmin();
+        && (existing().ownerUid == request.auth.uid || isAdmin());
 
       // 7. Subcollection: /suggestions/{suggestionId}/comments/{commentId} (Master Gate)
       match /comments/{commentId} {
@@ -357,7 +358,13 @@ service cloud.firestore {
         allow delete: if isAuthenticatedUser()
           && isValidId(suggestionId)
           && isValidId(commentId)
-          && isAdmin();
+          && (
+            (
+              exists(/databases/$(database)/documents/suggestions/$(suggestionId))
+              && get(/databases/$(database)/documents/suggestions/$(suggestionId)).data.ownerUid == request.auth.uid
+            )
+            || isAdmin()
+          );
       }
     }
   }
