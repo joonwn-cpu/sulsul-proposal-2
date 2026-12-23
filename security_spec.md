@@ -11,18 +11,20 @@ Collections Secured: `/users/{userId}`, `/admins/{userId}`, `/suggestions/{sugge
    - Bootstrapped administrator recognition (`isBootstrappedAdmin()`) STRICTLY requires `request.auth.token.email_verified == true && request.auth.token.email == 'joonwn@gmail.com'` — unverified password accounts can NEVER spoof an admin email.
    - Unauthenticated access is denied everywhere via a global catch-all `match /{document=**} { allow read, write: if false; }`.
 2. **PII Isolation & F-01 Password Onboarding**: `/users/{userId}` stores `email`, `phone`, and optional `isFirstLogin` boolean. Only the document owner (`request.auth.uid == userId`) or an administrator (`isAdmin()`) may read or update it. Non-admins cannot self-assign `role == 'ADMIN'` on create (limited to `['WORKER', 'PART_LEADER', 'TEAM_LEADER']`, none of which confer Firestore `isAdmin()` privileges) and cannot modify `role` on update. Owners may update `isFirstLogin` only alongside safe profile fields (`displayName`, `phone`, `process`, `workerId`, `isFirstLogin`, `updatedAt`).
-3. **Suggestion Ownership & Immutability**:
+3. **Suggestion Ownership, Visibility & Immutability**:
+   - All authenticated plant employees (`isAuthenticatedUser()`) may read/monitor `/suggestions` documents (`get`/`list`) for team-wide transparency; PII (`email`/`phone`) remains strictly isolated in `/users/{userId}`.
    - Every `/suggestions/{suggestionId}` document must have `id == suggestionId` matching `^[a-zA-Z0-9_\-]+$`, `ownerUid == request.auth.uid` on create, and `createdAt == request.time`, `updatedAt == request.time`.
    - Non-admin creators may only create suggestions with `status == 'PENDING'`.
    - `id`, `ownerUid`, and `createdAt` are immutable after creation.
+   - Before reaching a terminal state (`COMPLETED` or `REJECTED`), suggestion owners may edit their suggestion content fields (`title`, `description`, `category`, `process`, `locationDetail`, `isUrgent`, `urgencyReason`, `priorityScore`, `quickTags`, `updatedAt`) and deadline alert preferences, without modifying workflow status or admin feedback.
    - Once a suggestion reaches a terminal state (`COMPLETED` or `REJECTED`), non-admins are blocked from making any further updates. Only verified admins may override terminal states.
    - Suggestion deletion (`delete`) is strictly restricted to the suggestion's owner (`existing().ownerUid == request.auth.uid`) or a verified administrator (`isAdmin()`).
 4. **Master Gate for Comments Subcollection**:
-   - A `/suggestions/{suggestionId}/comments/{commentId}` document cannot be created or read unless the parent `/suggestions/{suggestionId}` document exists (`exists()`/`get()`) and the caller is either the parent suggestion's `ownerUid` or an admin.
+   - A `/suggestions/{suggestionId}/comments/{commentId}` document cannot be created unless the parent `/suggestions/{suggestionId}` document exists (`exists()`/`get()`) and the caller is either the parent suggestion's `ownerUid` or an admin; authenticated users may read comments scoped to a valid parent suggestion.
    - Comment deletion is restricted to the parent suggestion's owner or a verified administrator.
    - `parentOwnerUid` must strictly match the parent suggestion document's `ownerUid`, and `authorUid` must match `request.auth.uid`.
 5. **Bounded Strings & Arrays**: Every string field has strict `.size()` limits matching `firebase-blueprint.json`; `quickTags` is bounded to at most 10 entries with first-element type/size guarding.
-6. **Zero-Cost Secure List Queries**: `allow list` rules explicitly evaluate `resource.data` against `request.auth.uid` (or bootstrapped verified admin email `joonwn@gmail.com`) without calling `get()` or `exists()`.
+6. **Zero-Cost Secure List Queries**: `allow list` rules avoid `get()` and `exists()` lookups (`/users` and `/admins` restricted to bootstrapped verified admin `joonwn@gmail.com`; `/suggestions` restricted to authenticated employees `isAuthenticatedUser()` so `limit(300)` team-wide monitoring queries pass Firestore static validation; `/comments` scoped to `resource.data.suggestionId == suggestionId`).
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must All Return `PERMISSION_DENIED`)
 

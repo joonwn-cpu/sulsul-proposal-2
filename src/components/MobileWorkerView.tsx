@@ -17,7 +17,8 @@ import {
   Smartphone,
   Maximize2,
   RefreshCw,
-  Trash2
+  Trash2,
+  Pencil
 } from 'lucide-react';
 import { 
   Suggestion, 
@@ -47,6 +48,9 @@ interface MobileWorkerViewProps {
   offlineCount: number;
   canDeleteSuggestion?: (suggestion: Suggestion) => boolean;
   onRequestDeleteSuggestion?: (suggestion: Suggestion) => void;
+  currentUserUid?: string;
+  canEditSuggestion?: (suggestion: Suggestion) => boolean;
+  onEditSuggestion?: (suggestion: Suggestion) => void;
 }
 
 export function MobileWorkerView({
@@ -59,6 +63,9 @@ export function MobileWorkerView({
   offlineCount,
   canDeleteSuggestion,
   onRequestDeleteSuggestion,
+  currentUserUid,
+  canEditSuggestion,
+  onEditSuggestion,
 }: MobileWorkerViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<SuggestionCategory | 'ALL'>('ALL');
   const [selectedProcess, setSelectedProcess] = useState<BreweryProcess | 'ALL'>('ALL');
@@ -77,7 +84,11 @@ export function MobileWorkerView({
     const filtered = suggestions.filter(item => {
       const matchCat = selectedCategory === 'ALL' || item.category === selectedCategory;
       const matchProc = selectedProcess === 'ALL' || item.process === selectedProcess;
-      const matchMy = !filterMyOnly || item.authorId === currentUser.id;
+      const matchMy =
+        !filterMyOnly ||
+        (item.ownerUid && currentUserUid
+          ? item.ownerUid === currentUserUid
+          : item.authorId === currentUser.id);
       const matchSearch = !searchQuery.trim() || 
         item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
         item.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -88,7 +99,7 @@ export function MobileWorkerView({
     });
 
     return sortSuggestions(filtered, sortByPriority ? 'PRIORITY_DESC' : 'LATEST_DESC');
-  }, [suggestions, selectedCategory, selectedProcess, filterMyOnly, searchQuery, currentUser.id, sortByPriority]);
+  }, [suggestions, selectedCategory, selectedProcess, filterMyOnly, searchQuery, currentUser.id, currentUserUid, sortByPriority]);
 
   return (
     <div className="flex flex-col items-center justify-center">
@@ -361,7 +372,21 @@ export function MobileWorkerView({
                         )}
                       </span>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
+                        {canEditSuggestion?.(item) && onEditSuggestion && (
+                          <button
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              onEditSuggestion(item);
+                            }}
+                            aria-label={`${item.id} 제안 수정`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>수정</span>
+                          </button>
+                        )}
                         {canDeleteSuggestion?.(item) && onRequestDeleteSuggestion && (
                           <button
                             type="button"

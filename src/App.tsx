@@ -19,6 +19,7 @@ import {
   resetBreweryData,
   subscribeBreweryStore,
   syncOfflineQueue,
+  updateSuggestionContent,
   updateSuggestionDeadlineAlert,
   updateSuggestionStatus,
 } from './lib/breweryStore';
@@ -42,6 +43,7 @@ import {
   deleteSuggestionInFirestore,
   subscribeFirestoreSuggestions,
   syncProcessExampleSuggestionsToFirestore,
+  updateSuggestionContentInFirestore,
   updateSuggestionInFirestore,
 } from './lib/firebase/suggestionsFirestore';
 import {
@@ -90,6 +92,7 @@ export default function App() {
   // 모달 상태
   const [isNewModalOpen, setIsNewModalOpen] = useState<boolean>(false);
   const [selectedSuggestion, setSelectedSuggestion] = useState<Suggestion | null>(null);
+  const [openModalInEditMode, setOpenModalInEditMode] = useState<boolean>(false);
   const [deleteTarget, setDeleteTarget] = useState<Suggestion | null>(null);
   const [isDeletingSuggestion, setIsDeletingSuggestion] = useState<boolean>(false);
   const [deleteErrorMessage, setDeleteErrorMessage] = useState<string | null>(null);
@@ -518,6 +521,66 @@ export default function App() {
     return canManageAccounts || isSuggestionOwner(suggestion);
   };
 
+  // 제안 내용 수정 권한 확인 (작성자 본인이며 완료/반려 전 상태)
+  const canEditSuggestion = (suggestion: Suggestion): boolean => {
+    return (
+      isSuggestionOwner(suggestion) &&
+      suggestion.status !== 'COMPLETED' &&
+      suggestion.status !== 'REJECTED'
+    );
+  };
+
+  const handleOpenSuggestionDetail = (item: Suggestion, editMode = false) => {
+    setOpenModalInEditMode(Boolean(editMode && canEditSuggestion(item)));
+    setSelectedSuggestion(item);
+  };
+
+  const handleUpdateContent = async (
+    suggestionId: string,
+    updates: {
+      title: string;
+      description: string;
+      category: SuggestionCategory;
+      process: BreweryProcess;
+      locationDetail: string;
+      isUrgent: boolean;
+      urgencyReason: string;
+      quickTags: string[];
+    }
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const target = suggestions.find(s => s.id === suggestionId);
+    if (!target || !canEditSuggestion(target)) {
+      return {
+        ok: false,
+        error: '본인이 작성한 진행 중 제안만 수정할 수 있습니다.',
+      };
+    }
+
+    const existsInCloud = cloudSuggestionIds.has(suggestionId);
+    if (existsInCloud && isOffline) {
+      return {
+        ok: false,
+        error: '오프라인 상태에서는 서버에 저장된 제안을 수정할 수 없습니다.',
+      };
+    }
+
+    try {
+      if (firebaseUser && existsInCloud) {
+        await updateSuggestionContentInFirestore(suggestionId, updates);
+      }
+      updateSuggestionContent(suggestionId, updates, currentUser.name, currentUser.id);
+      setOpenModalInEditMode(false);
+      showInfoToast(`제안(${suggestionId}) 내용이 수정되었습니다.`);
+      return { ok: true };
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message.includes('permission')
+          ? '수정 권한이 없습니다. 본인 작성 제안인지, 완료/반려 상태가 아닌지 확인해 주세요.'
+          : '제안 수정 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
+      return { ok: false, error: msg };
+    }
+  };
+
   const getDeleteRoleLabel = (suggestion: Suggestion): string => {
     if (isSuggestionOwner(suggestion)) return '작성자 본인 권한';
     if (canManageAccounts) return '관리자 권한';
@@ -839,13 +902,16 @@ export default function App() {
           <MobileWorkerView
             suggestions={suggestions}
             currentUser={currentUser}
+            currentUserUid={firebaseUser?.uid}
             isOffline={isOffline}
             onOpenNewModal={() => setIsNewModalOpen(true)}
-            onSelectSuggestion={item => setSelectedSuggestion(item)}
+            onSelectSuggestion={item => handleOpenSuggestionDetail(item, false)}
             onSyncOffline={handleSyncOffline}
             offlineCount={offlineQueue.length}
             canDeleteSuggestion={canDeleteSuggestion}
             onRequestDeleteSuggestion={handleRequestDeleteSuggestion}
+            canEditSuggestion={canEditSuggestion}
+            onEditSuggestion={item => handleOpenSuggestionDetail(item, true)}
           />
         )}
 
@@ -855,7 +921,7 @@ export default function App() {
             suggestions={suggestions}
             workers={workers}
             currentUser={currentUser}
-            onSelectSuggestion={item => setSelectedSuggestion(item)}
+            onSelectSuggestion={item => handleOpenSuggestionDetail(item, false)}
             onUpdateStatus={handleUpdateStatus}
             onToggleDeadlineAlert={handleToggleDeadlineAlert}
             notificationPermission={notificationPermission}
@@ -866,6 +932,8 @@ export default function App() {
             realUserCount={userProfiles.length}
             canDeleteSuggestion={canDeleteSuggestion}
             onRequestDeleteSuggestion={handleRequestDeleteSuggestion}
+            canEditSuggestion={canEditSuggestion}
+            onEditSuggestion={item => handleOpenSuggestionDetail(item, true)}
           />
         )}
 
@@ -890,13 +958,20 @@ export default function App() {
         workers={workers}
         isOpen={!!activeSelectedSuggestion}
         isAdminView={activeTab === 'admin'}
-        onClose={() => setSelectedSuggestion(null)}
+        onClose={() => {
+          setSelectedSuggestion(null);
+          setOpenModalInEditMode(false);
+        }}
         onUpdateStatus={handleUpdateStatus}
         onToggleDeadlineAlert={handleToggleDeadlineAlert}
         onTriggerDeadlineTestAlert={handleTriggerDeadlineTestAlert}
         canDelete={activeSelectedSuggestion ? canDeleteSuggestion(activeSelectedSuggestion) : false}
         deleteRoleLabel={activeSelectedSuggestion ? getDeleteRoleLabel(activeSelectedSuggestion) : undefined}
         onRequestDelete={handleRequestDeleteSuggestion}
+        canEdit={activeSelectedSuggestion ? canEditSuggestion(activeSelectedSuggestion) : false}
+        isOwner={activeSelectedSuggestion ? isSuggestionOwner(activeSelectedSuggestion) : false}
+        initialEditMode={openModalInEditMode}
+        onUpdateContent={handleUpdateContent}
       />
 
       {/* 제안 삭제 확인 모달 (작성자 본인 / 관리자 공용) */}

@@ -435,6 +435,75 @@ export function updateSuggestionDeadlineAlert(
   return updated;
 }
 
+// Update suggestion content by author (title, description, category, process, location, tags, urgency)
+export function updateSuggestionContent(
+  suggestionId: string,
+  updates: {
+    title: string;
+    description: string;
+    category: SuggestionCategory;
+    process: BreweryProcess;
+    locationDetail?: string;
+    isUrgent: boolean;
+    urgencyReason?: string;
+    quickTags?: string[];
+  },
+  editorName: string,
+  editorId: string
+): Suggestion | null {
+  const currentList = getStoredSuggestions();
+  const index = currentList.findIndex(s => s.id === suggestionId);
+  if (index === -1) return null;
+
+  const target = currentList[index];
+  const dateStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+
+  const editLog: StatusHistoryLog = {
+    id: `log-${Date.now()}`,
+    fromStatus: target.status,
+    toStatus: target.status,
+    changedBy: editorName,
+    changedById: editorId,
+    changedAt: dateStr,
+    comment: '작성자가 제안 내용을 수정함',
+  };
+
+  const updated: Suggestion = enrichSuggestionWithPriority({
+    ...target,
+    title: updates.title.trim(),
+    description: updates.description.trim(),
+    category: updates.category,
+    process: normalizeProcess(updates.process),
+    locationDetail: (updates.locationDetail || '').trim(),
+    isUrgent: Boolean(updates.isUrgent),
+    urgencyReason: updates.isUrgent ? (updates.urgencyReason || '').trim() : '',
+    quickTags: Array.isArray(updates.quickTags) ? updates.quickTags : target.quickTags,
+    updatedAt: dateStr,
+    historyLogs: [...(target.historyLogs || []), editLog],
+  });
+
+  currentList[index] = updated;
+  localStorage.setItem(STORAGE_KEYS.SUGGESTIONS, JSON.stringify(currentList));
+
+  // Sync offline queue copy if present
+  try {
+    const queueRaw = localStorage.getItem(STORAGE_KEYS.OFFLINE_QUEUE);
+    if (queueRaw) {
+      const queue: Suggestion[] = JSON.parse(queueRaw);
+      const qIdx = queue.findIndex(q => q.id === suggestionId);
+      if (qIdx >= 0) {
+        queue[qIdx] = updated;
+        localStorage.setItem(STORAGE_KEYS.OFFLINE_QUEUE, JSON.stringify(queue));
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  emitChange();
+  return updated;
+}
+
 // Delete suggestion from local storage and offline queue
 export function deleteSuggestion(suggestionId: string): boolean {
   const currentList = getStoredSuggestions();

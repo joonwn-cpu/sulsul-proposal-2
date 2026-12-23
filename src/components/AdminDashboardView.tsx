@@ -18,7 +18,8 @@ import {
   BellOff,
   Bell,
   Activity,
-  Trash2
+  Trash2,
+  Pencil
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -94,6 +95,8 @@ interface AdminDashboardViewProps {
   realUserCount?: number;
   canDeleteSuggestion?: (suggestion: Suggestion) => boolean;
   onRequestDeleteSuggestion?: (suggestion: Suggestion) => void;
+  canEditSuggestion?: (suggestion: Suggestion) => boolean;
+  onEditSuggestion?: (suggestion: Suggestion) => void;
 }
 
 export function AdminDashboardView({
@@ -112,6 +115,8 @@ export function AdminDashboardView({
   realUserCount = 0,
   canDeleteSuggestion,
   onRequestDeleteSuggestion,
+  canEditSuggestion,
+  onEditSuggestion,
 }: AdminDashboardViewProps) {
   const [filterCategory, setFilterCategory] = useState<string>('ALL');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
@@ -1922,6 +1927,21 @@ export function AdminDashboardView({
                           >
                             검토 / 할당
                           </button>
+                          {canEditSuggestion?.(item) && onEditSuggestion && (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                onEditSuggestion(item);
+                              }}
+                              title="내 제안 수정"
+                              aria-label={`${item.id} 제안 수정`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-xs transition-colors cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>수정</span>
+                            </button>
+                          )}
                           {canDeleteSuggestion?.(item) && onRequestDeleteSuggestion && (
                             <button
                               type="button"

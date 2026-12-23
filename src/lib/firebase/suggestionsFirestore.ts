@@ -4,12 +4,12 @@ import {
   collection,
   deleteDoc,
   doc,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
-  where,
 } from 'firebase/firestore';
 import {
   Suggestion,
@@ -80,8 +80,8 @@ export function isBootstrappedAdminUser(user: User | null): boolean {
 }
 
 /**
- * 인증된 사용자에 대해 Firestore `suggestions` 컬렉션 실시간 구독
- * (Pillar 8: 일반 사용자는 ownerUid == user.uid 쿼리 강제, 관리자는 전체 조회)
+ * 인증된 모든 사용자에 대해 Firestore `suggestions` 컬렉션 실시간 구독
+ * (일반 로그인 직원도 팀 전체 제안 등록·모니터링 현황 조회 가능, limit으로 읽기 쿼터 보호)
  */
 export function subscribeFirestoreSuggestions(
   user: User,
@@ -90,9 +90,7 @@ export function subscribeFirestoreSuggestions(
 ): () => void {
   const path = 'suggestions';
   const suggestionsRef = collection(db, path);
-  const q = isBootstrappedAdminUser(user)
-    ? query(suggestionsRef)
-    : query(suggestionsRef, where('ownerUid', '==', user.uid));
+  const q = query(suggestionsRef, limit(300));
 
   return onSnapshot(
     q,
@@ -293,6 +291,59 @@ export async function updateSuggestionInFirestore(
   if (updates.completedAt !== undefined) {
     payload.completedAt = clampString(updates.completedAt, MAX_COMPLETED_AT_LENGTH);
   }
+
+  try {
+    await updateDoc(doc(db, 'suggestions', safeId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, docPath);
+  }
+}
+
+/**
+ * 제안자 본인의 제안 내용(제목, 상세내용, 유형, 공정, 위치, 긴급여부, 태그, 우선순위) 수정
+ */
+export async function updateSuggestionContentInFirestore(
+  suggestionId: string,
+  updates: {
+    title: string;
+    description: string;
+    category: SuggestionCategory;
+    process: Suggestion['process'];
+    locationDetail?: string;
+    isUrgent: boolean;
+    urgencyReason?: string;
+    quickTags?: string[];
+  }
+): Promise<void> {
+  const safeId = sanitizeId(suggestionId, 'SUG');
+  const docPath = `suggestions/${safeId}`;
+  const safeProcess = normalizeProcess(updates.process);
+  const safeTitle = clampString(updates.title, MAX_TITLE_LENGTH);
+  const safeDescription = clampString(updates.description, MAX_DESCRIPTION_LENGTH);
+  if (!safeTitle || !safeDescription) {
+    throw new Error('제목과 상세 내용을 입력해 주세요.');
+  }
+
+  const priorityScore = calculatePriorityScore({
+    isUrgent: Boolean(updates.isUrgent),
+    category: updates.category,
+    process: safeProcess,
+  });
+
+  const payload: Record<string, unknown> = {
+    title: safeTitle,
+    description: safeDescription,
+    category: updates.category,
+    process: safeProcess,
+    locationDetail: clampString(updates.locationDetail, MAX_LOCATION_LENGTH),
+    isUrgent: Boolean(updates.isUrgent),
+    urgencyReason: updates.isUrgent
+      ? clampString(updates.urgencyReason, MAX_URGENCY_REASON_LENGTH)
+      : '',
+    priorityScore,
+    quickTags: sanitizeQuickTags(updates.quickTags),
+    updatedAt: serverTimestamp(),
+  };
 
   try {
     await updateDoc(doc(db, 'suggestions', safeId), payload);

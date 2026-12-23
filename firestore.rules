@@ -251,14 +251,13 @@ service cloud.firestore {
     }
 
     // 6. Collection: /suggestions/{suggestionId}
+    // Team-wide visibility: all authenticated plant workers can view/monitor suggestions (PII is strictly isolated in /users)
     match /suggestions/{suggestionId} {
       allow get: if isAuthenticatedUser()
-        && isValidId(suggestionId)
-        && (existing().ownerUid == request.auth.uid || isAdmin());
+        && isValidId(suggestionId);
 
-      // Pillar 8: Zero-DB-read list enforcement against resource.data
-      allow list: if isAuthenticatedUser()
-        && (resource.data.ownerUid == request.auth.uid || isBootstrappedAdmin());
+      // Team-wide visibility: authenticated brewery employees only (PII is strictly isolated in /users)
+      allow list: if isAuthenticatedUser();
 
       allow create: if isAuthenticatedUser()
         && isValidId(suggestionId)
@@ -295,14 +294,15 @@ service cloud.firestore {
               'completedAt', 'updatedAt', 'priorityScore', 'isUrgent', 'urgencyReason'
             ])
           )
-          // Tier 2: Suggestion owner editing draft content before terminal state
+          // Tier 2: Suggestion owner editing content before terminal state
           || (
             existing().ownerUid == request.auth.uid
             && existing().status != 'COMPLETED'
             && existing().status != 'REJECTED'
             && incoming().status == existing().status
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'description', 'locationDetail', 'quickTags', 'updatedAt'
+              'title', 'description', 'category', 'process', 'locationDetail',
+              'isUrgent', 'urgencyReason', 'priorityScore', 'quickTags', 'updatedAt'
             ])
           )
           // Tier 2b: Suggestion owner toggling personal deadline alert before terminal state
@@ -327,19 +327,11 @@ service cloud.firestore {
         allow get: if isAuthenticatedUser()
           && isValidId(suggestionId)
           && isValidId(commentId)
-          && exists(/databases/$(database)/documents/suggestions/$(suggestionId))
-          && (
-            get(/databases/$(database)/documents/suggestions/$(suggestionId)).data.ownerUid == request.auth.uid
-            || isAdmin()
-          );
+          && exists(/databases/$(database)/documents/suggestions/$(suggestionId));
 
-        // Zero-DB-read list enforcement against resource.data
+        // Zero-DB-read list bound strictly to parent suggestion path
         allow list: if isAuthenticatedUser()
-          && (
-            resource.data.parentOwnerUid == request.auth.uid
-            || resource.data.authorUid == request.auth.uid
-            || isBootstrappedAdmin()
-          );
+          && resource.data.suggestionId == suggestionId;
 
         allow create: if isAuthenticatedUser()
           && isValidId(suggestionId)
